@@ -169,10 +169,50 @@ def assets(c,params,role):
     for a in data:
         a["out"]=open_qty(c,a["id"]);a["reserved"]=pending_qty(c,a["id"]);a["can_borrow"]=can_out(a);a["borrowed"]="借出" if a["out"] else "在库"
     return data
+def stock_available(a):
+    """Same predicate used by the dashboard and its detail lists."""
+    return a["can_borrow"] or (a["is_consumable"] and a["availability"]=="active" and not blocked_status(a))
+
+METRIC_KEYS=("total","available","borrowed","reserved","pending","overdue","unavailable","repair")
+
+def metric_details(c,key,active=None,now=None):
+    if key not in METRIC_KEYS:raise Invalid("无效统计项目")
+    if active is None:active=assets(c,{},"admin")
+    now=now or dt.datetime.now().strftime("%Y-%m-%d %H:%M")
+    result=[]
+    if key in ("total","available","unavailable","repair"):
+        for a in active:
+            if key=="total":n=app._num(a["qty"],1)
+            elif key=="available":n=app._num(a["stock"],0) if stock_available(a) else 0
+            elif key=="unavailable":n=app._num(a["stock"],0) if not stock_available(a) else 0
+            else:n=int(blocked_status(a) or a["availability"]=="paused")
+            if n<=0:continue
+            result.append({k:a.get(k) for k in ("id","code","name","warehouse","pos_code","location","status","availability","qty","stock","reserved","out","is_consumable","repair_note")} | {"amount":n})
+    elif key in ("borrowed","overdue"):
+        sql="SELECT t.id,t.asset_id,t.person_id,t.checkout_at,t.due_at,a.code,a.name,p.name person_name,("+NUM+") remaining FROM txns t LEFT JOIN assets a ON a.id=t.asset_id LEFT JOIN people p ON p.id=t.person_id WHERE t.checkin_at=''"
+        args=[]
+        if key=="borrowed":sql+=" AND a.availability!='archived' AND ("+NUM+")>0"
+        else:sql+=" AND t.due_at!='' AND t.due_at<?";args.append(now)
+        for x in rows(c,sql+" ORDER BY t.checkout_at DESC,t.id DESC",args):
+            x["amount"]=x["remaining"] if key=="borrowed" else 1
+            x["overdue"]=bool(x["due_at"] and x["due_at"]<now)
+            result.append(x)
+    else:
+        sql="SELECT t.id,t.asset_id,t.ptype,t.qty,t.requester,t.created_at,t.due_at,a.code,a.name FROM pending t LEFT JOIN assets a ON a.id=t.asset_id WHERE t.status='pending'"
+        if key=="reserved":sql+=" AND t.ptype='out' AND a.availability!='archived'"
+        for x in rows(c,sql+" ORDER BY t.created_at DESC,t.id DESC"):
+            x["amount"]=int(x["qty"] or 0) if key=="reserved" else 1
+            result.append(x)
+    return {"key":key,"total":sum(x["amount"] for x in result),"items":result,"unit":"条" if key in ("pending","overdue") else "档" if key=="repair" else "件"}
+
 def stats(c):
-    data=assets(c,{"availability":["all"]},"admin");active=[a for a in data if a["availability"]!="archived"]
+    data=assets(c,{"availability":["all"]},"admin")
+    active=[a for a in data if a["availability"]!="archived"]
     now=dt.datetime.now().strftime("%Y-%m-%d %H:%M")
-    return {"records":len(active),"total":sum(app._num(a["qty"],1) for a in active),"physical":sum(app._num(a["stock"],0)+a["reserved"] for a in active),"available":sum(app._num(a["stock"],0) for a in active if a["can_borrow"] or (a["is_consumable"] and a["availability"]=="active" and not blocked_status(a))),"reserved":sum(a["reserved"] for a in active),"borrowed":sum(a["out"] for a in active),"unavailable":sum(app._num(a["stock"],0) for a in active if not a["can_borrow"] and not (a["is_consumable"] and a["availability"]=="active" and not blocked_status(a))),"repair":sum(1 for a in active if blocked_status(a) or a["availability"]=="paused"),"archived":len(data)-len(active),"pending":c.execute("SELECT COUNT(*) FROM pending WHERE status='pending'").fetchone()[0],"overdue":c.execute("SELECT COUNT(*) FROM txns WHERE checkin_at='' AND due_at!='' AND due_at<?",(now,)).fetchone()[0]}
+    result={key:metric_details(c,key,active,now)["total"] for key in METRIC_KEYS}
+    result.update(records=len(active),physical=sum(app._num(a["stock"],0)+a["reserved"] for a in active),archived=len(data)-len(active))
+    return result
+
 def save_count(c,user,b):
     wh=str(b.get("warehouse") or "");day=str(b.get("check_date") or dt.date.today())
     try:dt.date.fromisoformat(day)
@@ -196,7 +236,7 @@ class Handler(ui.Handler):
         u=urlparse(self.path);p=u.path;qs=parse_qs(u.query)
         if p=="/workflow_ui.js":
             return self._send(200,Path(__file__).with_name("workflow_ui.js").read_text(encoding="utf-8"),"application/javascript; charset=utf-8")
-        if p=="/workflow" or p in ("/api/assets","/api/v4/stats","/api/v4/scan","/api/v4/loans","/api/v4/inspections","/api/v4/inspection-photo","/api/v4/count","/api/v4/ops","/api/out") or p.startswith("/a/") or p in ("/","/index","/admin","/labels"):
+        if p=="/workflow" or p in ("/api/assets","/api/v4/stats","/api/v4/metric","/api/v4/scan","/api/v4/loans","/api/v4/inspections","/api/v4/inspection-photo","/api/v4/count","/api/v4/ops","/api/out") or p.startswith("/a/") or p in ("/","/index","/admin","/labels"):
             if not self._authed():return self._deny(p)
             role,user=self._role(),self._user()
             if role not in ("staff","admin","viewer"):return self._send(403,{"error":"无权限"})
@@ -205,8 +245,16 @@ class Handler(ui.Handler):
                 return self._send(200,work_page(role,user),HTML)
             with app.db() as c:
                 if p=="/api/assets":return self._send(200,assets(c,qs,role))
+                if p=="/api/v4/metric":
+                    if role!="admin":return self._send(403,{"error":"需要库管权限"})
+                    key=qs.get("key",[""])[0]
+                    try:
+                        c.execute("BEGIN")
+                        return self._send(200,metric_details(c,key))
+                    except Invalid as ex:return self._send(400,{"error":str(ex)})
                 if p=="/api/v4/stats":
                     if role=="staff":return self._send(403,{"error":"需要管理权限"})
+                    c.execute("BEGIN")
                     return self._send(200,stats(c))
                 if p=="/api/v4/scan":
                     code=qs.get("code",[""])[0];a=one(c,"SELECT id FROM assets WHERE code=?",(code,))
