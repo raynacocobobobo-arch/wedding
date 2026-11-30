@@ -1,0 +1,25 @@
+name: Equipment V4 checks
+on:
+  push:
+    paths:
+      - 'qicai/workflow_v4.py'
+      - 'qicai/workflow_ui.js'
+      - 'qicai/test_workflow_v4.py'
+      - '.github/workflows/qicai-v4-checks.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  isolated-regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Python syntax and isolated transaction tests
+        run: |
+          python -m py_compile qicai/workflow_v4.py qicai/ui_upgrade.py
+          python qicai/test_workflow_v4.py
+      - name: JavaScript syntax
+        run: node --check qicai/workflow_ui.js
