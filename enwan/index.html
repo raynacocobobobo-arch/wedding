@@ -1,0 +1,586 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f4f7fb">
+  <title>员工档案 · 恩万传媒</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #172238;
+      --muted: #7d899b;
+      --line: #e8edf4;
+      --blue: #286cf6;
+      --blue-dark: #1958d8;
+      --blue-soft: #eef4ff;
+      --page: #f4f7fb;
+      --shadow: 0 16px 42px rgba(34, 57, 91, .065);
+      --radius: 19px;
+    }
+    * { box-sizing: border-box; }
+    html { min-width: 320px; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      color: var(--ink);
+      background:
+        radial-gradient(ellipse at 12% 0%, rgba(65, 126, 255, .09), transparent 34rem),
+        var(--page);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC",
+        "Microsoft YaHei", sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    button, input, select { font: inherit; }
+    .topbar {
+      height: 70px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 max(22px, calc((100vw - 920px) / 2));
+      background: rgba(255,255,255,.84);
+      border-bottom: 1px solid rgba(226,232,241,.9);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+    }
+    .brand { display: flex; align-items: center; gap: 11px; min-width: 0; }
+    .brand-mark {
+      width: 36px; height: 36px; display: grid; place-items: center;
+      border-radius: 11px; color: #fff; font-size: 16px; font-weight: 800;
+      background: linear-gradient(145deg, #5794ff, #1858dc);
+      box-shadow: 0 5px 13px rgba(40,108,246,.2);
+    }
+    .brand-name { font-size: 15px; font-weight: 750; letter-spacing: .2px; }
+    .brand-sub { margin-top: 3px; color: #9aa5b5; font-size: 9px; letter-spacing: 1.7px; }
+    .top-actions { display: flex; align-items: center; gap: 10px; }
+    .session {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 9px 13px; border: 1px solid var(--line); border-radius: 999px;
+      color: #788397; background: #fff; font-size: 12px; white-space: nowrap;
+    }
+    .session-dot { width: 7px; height: 7px; border-radius: 50%; background: #25b779; }
+    .session strong { color: #26354e; font-weight: 700; }
+    .my-password-btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+      min-height: 38px; padding: 0 14px; border: 1px solid #d8e5ff;
+      border-radius: 999px; color: #245fc8; background: #f2f6ff;
+      cursor: pointer; font-size: 12px; font-weight: 700; white-space: nowrap;
+      transition: .18s;
+    }
+    .my-password-btn:hover { border-color: #a9c4ff; background: #e9f1ff; }
+    .my-password-btn svg { width: 15px; height: 15px; }
+    main { width: min(100% - 36px, 860px); margin: 48px auto 64px; }
+    .intro { margin-bottom: 25px; }
+    .eyebrow {
+      display: inline-flex; align-items: center; gap: 9px;
+      color: var(--blue); font-size: 10px; font-weight: 800;
+      letter-spacing: 2px;
+    }
+    .eyebrow::before { content: ""; width: 19px; height: 1px; background: currentColor; }
+    h1 { margin: 12px 0 8px; font-size: clamp(30px, 5vw, 37px); line-height: 1.2; letter-spacing: -1px; }
+    .lead { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.8; }
+    .panel {
+      margin-bottom: 15px; border: 1px solid rgba(228,234,243,.95);
+      border-radius: var(--radius); background: #fff; box-shadow: var(--shadow);
+    }
+    .search-panel { padding: 17px; }
+    .search-toolbar {
+      display: grid; grid-template-columns: minmax(260px, 1.55fr) minmax(150px, 1fr) minmax(150px, 1fr);
+      gap: 12px; align-items: center;
+    }
+    .search-wrap { position: relative; min-width: 0; }
+    .search-icon {
+      position: absolute; top: 50%; left: 15px; width: 18px; height: 18px;
+      transform: translateY(-50%); color: #98a4b5; pointer-events: none;
+    }
+    .search-input {
+      width: 100%; height: 50px; padding: 0 45px;
+      border: 1px solid #e5eaf2; border-radius: 12px;
+      outline: none; color: var(--ink); background: #fbfcfe; font-size: 14px;
+      transition: border-color .18s, box-shadow .18s, background .18s;
+    }
+    .search-input::placeholder { color: #a2adbc; }
+    .search-input:focus, select:focus {
+      border-color: #82aaff; background: #fff;
+      box-shadow: 0 0 0 4px rgba(40,108,246,.09);
+    }
+    .clear-search {
+      position: absolute; top: 50%; right: 10px; transform: translateY(-50%);
+      width: 29px; height: 29px; display: none; border: 0; border-radius: 8px;
+      color: #8995a6; background: transparent; cursor: pointer; font-size: 19px;
+    }
+    .clear-search:hover { color: #44536b; background: #eef2f7; }
+    .select-wrap { position: relative; min-width: 0; }
+    .select-wrap::after {
+      content: ""; position: absolute; top: 47%; right: 17px;
+      width: 8px; height: 8px; border-right: 1.6px solid #8793a5;
+      border-bottom: 1.6px solid #8793a5; transform: rotate(45deg);
+      pointer-events: none;
+    }
+    select {
+      appearance: none; -webkit-appearance: none;
+      width: 100%; height: 49px; padding: 0 42px 0 14px;
+      border: 1px solid #e5eaf2; border-radius: 12px;
+      outline: none; color: #26354d; background: #fbfcfe;
+      cursor: pointer; font-size: 14px;
+      transition: border-color .18s, box-shadow .18s, background .18s;
+    }
+    select:disabled { color: #a5afbd; cursor: not-allowed; background: #f6f8fb; }
+    .result-panel { overflow: hidden; }
+    .result-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 18px 23px; border-bottom: 1px solid #edf0f5;
+    }
+    .result-title { display: flex; align-items: center; gap: 9px; font-size: 14px; font-weight: 750; }
+    .result-title svg { color: var(--blue); }
+    .result-count { color: #9aa4b4; font-size: 12px; white-space: nowrap; }
+    .result-body { min-height: 184px; padding: 24px 23px 26px; }
+    .empty-state {
+      display: flex; min-height: 132px; flex-direction: column;
+      align-items: center; justify-content: center; text-align: center; color: #9aa4b4;
+    }
+    .empty-icon {
+      width: 44px; height: 44px; display: grid; place-items: center;
+      margin-bottom: 11px; border-radius: 14px; color: #83aaff; background: #f0f5ff;
+    }
+    .empty-state strong { color: #657188; font-size: 14px; font-weight: 700; }
+    .empty-state span { margin-top: 6px; font-size: 12px; }
+    .person-head { display: flex; align-items: center; gap: 13px; margin-bottom: 21px; }
+    .avatar {
+      flex: 0 0 48px; width: 48px; height: 48px; display: grid; place-items: center;
+      border-radius: 15px; color: #fff; font-size: 19px; font-weight: 750;
+      background: linear-gradient(145deg, #78a9ff, #3475f5);
+      box-shadow: 0 7px 15px rgba(40,108,246,.15);
+    }
+    .person-name { font-size: 20px; line-height: 1.35; font-weight: 780; letter-spacing: -.35px; }
+    .self-tag {
+      display: inline-flex; vertical-align: 3px; margin-left: 9px;
+      padding: 4px 8px; border-radius: 6px; color: #1761df;
+      background: #edf4ff; font-size: 10px; font-weight: 750;
+    }
+    .contact-list { border-top: 1px solid #edf0f5; }
+    .contact-row {
+      display: grid; grid-template-columns: 108px minmax(0,1fr) auto;
+      align-items: center; gap: 11px; min-height: 58px;
+      border-bottom: 1px solid #edf0f5;
+    }
+    .contact-label { color: #8a95a6; font-size: 12px; }
+    .contact-value { min-width: 0; color: #26354d; font-size: 14px; font-weight: 550; overflow-wrap: anywhere; }
+    .contact-value.email { color: #2865ca; }
+    .copy-btn {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 6px 9px; border: 1px solid #e8edf5; border-radius: 8px;
+      color: #7b8799; background: #fff; cursor: pointer; font-size: 11px;
+      transition: .15s;
+    }
+    .copy-btn:hover { border-color: #b9cefa; color: var(--blue); background: #f7faff; }
+    .password-demo {
+      display: block; width: 100%; margin-top: 20px; padding: 16px 17px;
+      border: 1px solid #cbdfff; border-radius: 13px;
+      background: linear-gradient(135deg, #f1f6ff 0%, #f8fbff 100%);
+      box-shadow: inset 3px 0 0 #4b86f5;
+    }
+    .password-head {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 10px; margin-bottom: 11px;
+    }
+    .password-label { color: #355b98; font-size: 13px; font-weight: 750; }
+    .password-tag {
+      flex: 0 0 auto; padding: 4px 8px; border-radius: 6px;
+      color: #2865ca; background: #e3edff; font-size: 10px; font-weight: 700;
+    }
+    .password-value {
+      display: block; width: 100%; padding: 12px 14px;
+      border: 1px solid #dce7f8; border-radius: 9px;
+      color: #174da7; background: #fff;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 15px; line-height: 1.5; font-weight: 800;
+      letter-spacing: .45px; overflow-wrap: anywhere;
+    }
+    .password-backdrop {
+      position: fixed; inset: 0; z-index: 50; display: grid; place-items: center;
+      padding: 20px; background: rgba(17, 29, 49, .38);
+      backdrop-filter: blur(5px); -webkit-backdrop-filter: blur(5px);
+    }
+    .password-backdrop[hidden] { display: none; }
+    .password-modal {
+      width: min(100%, 420px); padding: 23px;
+      border: 1px solid rgba(255,255,255,.75); border-radius: 20px;
+      background: #fff; box-shadow: 0 24px 80px rgba(18,38,72,.22);
+      animation: modal-in .18s ease-out;
+    }
+    @keyframes modal-in { from { opacity: 0; transform: translateY(8px) scale(.985); } to { opacity: 1; transform: none; } }
+    .modal-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
+    .modal-kicker { color: var(--blue); font-size: 9px; font-weight: 800; letter-spacing: 1.7px; }
+    .modal-title { margin: 7px 0 0; color: var(--ink); font-size: 21px; font-weight: 780; letter-spacing: -.4px; }
+    .modal-close {
+      width: 32px; height: 32px; border: 0; border-radius: 9px;
+      color: #7e899a; background: #f2f5f9; cursor: pointer; font-size: 20px;
+    }
+    .modal-close:hover { color: #33435c; background: #e9eef5; }
+    .modal-caption { margin: 17px 0 10px; color: #7d899b; font-size: 12px; }
+    .password-display {
+      display: flex; align-items: center; gap: 10px;
+      padding: 12px; border: 1px solid #dce7f8; border-radius: 12px;
+      background: #f5f8ff;
+    }
+    .password-display code {
+      flex: 1; min-width: 0; color: #174da7; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 14px; font-weight: 800; overflow-wrap: anywhere;
+    }
+    .copy-password-btn {
+      flex: 0 0 auto; padding: 8px 11px; border: 0; border-radius: 8px;
+      color: #fff; background: var(--blue); cursor: pointer; font-size: 11px; font-weight: 700;
+    }
+    .copy-password-btn:hover { background: var(--blue-dark); }
+    @media (max-width: 700px) {
+      .search-toolbar { grid-template-columns: 1fr 1fr; }
+      .search-wrap { grid-column: 1 / -1; }
+    }
+    @media (max-width: 420px) {
+      .top-actions { gap: 6px; }
+      .session { padding: 8px 9px; font-size: 11px; }
+      .my-password-btn { min-height: 35px; padding: 0 10px; font-size: 11px; }
+      .search-toolbar { grid-template-columns: 1fr; }
+      .search-wrap { grid-column: auto; }
+    }
+    .toast {
+      position: fixed; z-index: 20; left: 50%; bottom: 26px;
+      transform: translate(-50%, 10px); opacity: 0; pointer-events: none;
+      padding: 10px 15px; border-radius: 10px; color: #fff;
+      background: rgba(25,36,56,.93); box-shadow: 0 8px 24px rgba(0,0,0,.15);
+      font-size: 12px; transition: opacity .18s, transform .18s;
+    }
+    .toast.show { opacity: 1; transform: translate(-50%, 0); }
+    @media (max-width: 620px) {
+      .topbar { height: 63px; padding: 0 15px; }
+      .brand-mark { width: 33px; height: 33px; }
+      .brand-name { font-size: 14px; }
+      .session { gap: 6px; padding: 8px 10px; font-size: 11px; }
+      main { width: min(100% - 28px, 860px); margin-top: 35px; }
+      .intro { margin-bottom: 21px; }
+      .search-panel { padding: 14px; }
+      .result-head { padding: 17px 18px; }
+      .result-body { padding: 20px 18px 23px; }
+      .contact-row { grid-template-columns: 82px minmax(0,1fr); gap: 8px; padding: 11px 0; }
+      .copy-btn { grid-column: 2; justify-self: start; margin-top: -2px; }
+      .person-name { font-size: 19px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">E</div>
+      <div>
+        <div class="brand-name">恩万传媒</div>
+        <div class="brand-sub">ENWAN MEDIA · WORKSPACE</div>
+      </div>
+    </div>
+    <div class="top-actions">
+      <div class="session"><span class="session-dot"></span><strong id="currentUserName">张三</strong></div>
+      <button id="viewMyPasswordBtn" class="my-password-btn" type="button" aria-haspopup="dialog" aria-controls="passwordDialog">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M2.5 12s3.3-6 9.5-6 9.5 6 9.5 6-3.3 6-9.5 6-9.5-6-9.5-6Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><circle cx="12" cy="12" r="2.7" stroke="currentColor" stroke-width="1.7"/></svg>
+        我的密码
+      </button>
+    </div>
+  </header>
+
+  <main>
+    <section class="intro">
+      <div class="eyebrow">INTERNAL DIRECTORY</div>
+      <h1>员工档案</h1>
+      <p class="lead">快速查找同事的联系方式，让内部沟通更简单。</p>
+    </section>
+
+    <section class="panel search-panel" aria-label="搜索员工">
+      <div class="search-toolbar">
+        <div class="search-wrap">
+          <svg class="search-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <circle cx="10.8" cy="10.8" r="6.8" stroke="currentColor" stroke-width="1.7"/>
+            <path d="m16 16 4.2 4.2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+          </svg>
+          <input id="searchInput" class="search-input" type="search" autocomplete="off"
+            placeholder="搜索同事：姓名 / 电话 / 邮箱" aria-label="搜索姓名、电话或邮箱">
+          <button id="clearSearch" class="clear-search" type="button" aria-label="清空搜索">×</button>
+        </div>
+        <div class="select-wrap"><select id="departmentSelect" aria-label="选择部门"></select></div>
+        <div class="select-wrap"><select id="personSelect" aria-label="选择人员"></select></div>
+      </div>
+    </section>
+
+    <section class="panel result-panel" aria-live="polite">
+      <div class="result-head">
+        <div class="result-title">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M16 20v-1.5a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4V20M9 10.5a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM20 8v6M23 11h-6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          联系方式
+        </div>
+        <span id="resultCount" class="result-count">匹配 2 位员工</span>
+      </div>
+      <div id="resultBody" class="result-body">
+        <div class="empty-state">
+          <div class="empty-icon">⌕</div>
+          <strong>请选择一位同事</strong>
+          <span>选择部门和人员后，即可查看联系方式</span>
+        </div>
+      </div>
+    </section>
+
+
+  </main>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <div id="passwordDialog" class="password-backdrop" hidden>
+    <section class="password-modal" role="dialog" aria-modal="true" aria-labelledby="passwordDialogTitle">
+      <div class="modal-head">
+        <div><div class="modal-kicker">ACCOUNT SECURITY</div><h2 class="modal-title" id="passwordDialogTitle">我的登录密码</h2></div>
+        <button id="closePasswordDialog" class="modal-close" type="button" aria-label="关闭">×</button>
+      </div>
+      <p class="modal-caption">当前登录账号</p>
+      <div class="password-display">
+        <code id="myPasswordValue"></code>
+        <button id="copyMyPasswordBtn" class="copy-password-btn" type="button">复制密码</button>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    /*
+      仅用于前端交互演示。下面的登录身份和密码均为虚构数据。
+      正式环境必须使用后端登录会话识别当前员工，并由后端执行权限判断。
+      不要用 URL 参数、前端变量或 localStorage 作为真实身份认证依据。
+    */
+    const DEMO_CURRENT_USER_ID = "u001";
+    const DEMO_EMPLOYEES = [
+      {
+        id: "u001",
+        name: "张三",
+        department: "财务部",
+        phone: "138 0013 8000",
+        email: "zhangsan@example.com",
+        demoPassword: "EnwanDemo2026!"
+      },
+      {
+        id: "u002",
+        name: "李四",
+        department: "摄影部",
+        phone: "139 0013 9000",
+        email: "lisi@example.com"
+      }
+    ];
+
+    const departmentSelect = document.getElementById("departmentSelect");
+    const personSelect = document.getElementById("personSelect");
+    const searchInput = document.getElementById("searchInput");
+    const clearSearch = document.getElementById("clearSearch");
+    const resultBody = document.getElementById("resultBody");
+    const resultCount = document.getElementById("resultCount");
+    const toast = document.getElementById("toast");
+    const viewMyPasswordBtn = document.getElementById("viewMyPasswordBtn");
+    const passwordDialog = document.getElementById("passwordDialog");
+    const closePasswordDialog = document.getElementById("closePasswordDialog");
+    const myPasswordValue = document.getElementById("myPasswordValue");
+    const copyMyPasswordBtn = document.getElementById("copyMyPasswordBtn");
+
+    function element(tag, className, text) {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text !== undefined) node.textContent = text;
+      return node;
+    }
+
+    function normalize(value) {
+      return String(value == null ? "" : value)
+        .toLocaleLowerCase()
+        .replace(/\s+/g, "");
+    }
+
+    function getFilteredEmployees() {
+      const department = departmentSelect.value;
+      const keyword = normalize(searchInput.value);
+      return DEMO_EMPLOYEES.filter(function (employee) {
+        const matchesDepartment = !department || employee.department === department;
+        const searchable = normalize([
+          employee.name, employee.phone, employee.email
+        ].join(" "));
+        return matchesDepartment && (!keyword || searchable.includes(keyword));
+      });
+    }
+
+    function showEmpty(title, description) {
+      resultBody.replaceChildren();
+      const state = element("div", "empty-state");
+      const icon = element("div", "empty-icon", "⌕");
+      state.append(icon, element("strong", "", title), element("span", "", description));
+      resultBody.append(state);
+    }
+
+    function addContactRow(label, value, isEmail) {
+      const row = element("div", "contact-row");
+      row.append(
+        element("span", "contact-label", label),
+        element("span", isEmail ? "contact-value email" : "contact-value", value || "暂未填写")
+      );
+
+      if (value) {
+        const button = element("button", "copy-btn", isEmail ? "复制邮箱" : "复制号码");
+        button.type = "button";
+        button.addEventListener("click", function () {
+          copyText(value);
+        });
+        row.append(button);
+      }
+      return row;
+    }
+
+    function showSelectedPerson() {
+      const employee = DEMO_EMPLOYEES.find(function (item) {
+        return item.id === personSelect.value;
+      });
+
+      if (!employee) {
+        showEmpty("请选择一位同事", "选择部门和人员后，即可查看联系方式");
+        return;
+      }
+
+      const isSelf = employee.id === DEMO_CURRENT_USER_ID;
+      resultBody.replaceChildren();
+
+      const header = element("div", "person-head");
+      header.append(element("div", "avatar", employee.name.slice(0, 1)));
+      const name = element("div", "person-name", employee.name);
+      if (isSelf) name.append(element("span", "self-tag", "本人"));
+      header.append(name);
+
+      const contacts = element("div", "contact-list");
+      contacts.append(
+        addContactRow("联系电话", employee.phone, false),
+        addContactRow("邮箱", employee.email, true)
+      );
+
+      resultBody.append(header, contacts);
+    }
+
+    function refreshPeople() {
+      const filtered = getFilteredEmployees();
+      const previousId = personSelect.value;
+
+      clearSearch.style.display = searchInput.value ? "block" : "none";
+      resultCount.textContent = "匹配 " + filtered.length + " 位员工";
+      personSelect.replaceChildren();
+
+      if (!filtered.length) {
+        personSelect.add(new Option("没有匹配人员", ""));
+        personSelect.disabled = true;
+        showEmpty("没有找到相关员工", "请尝试其他姓名、联系电话或邮箱关键词");
+        return;
+      }
+
+      personSelect.disabled = false;
+      personSelect.add(new Option("选择人员", ""));
+      filtered.forEach(function (employee) {
+        personSelect.add(new Option(employee.name, employee.id));
+      });
+
+      const previousStillExists = filtered.some(function (employee) {
+        return employee.id === previousId;
+      });
+      personSelect.value = previousStillExists ? previousId : "";
+      showSelectedPerson();
+    }
+
+    let toastTimer;
+    function showToast(message) {
+      toast.textContent = message;
+      toast.classList.add("show");
+      window.clearTimeout(toastTimer);
+      toastTimer = window.setTimeout(function () {
+        toast.classList.remove("show");
+      }, 1700);
+    }
+
+    async function copyText(value) {
+      try {
+        if (navigator.clipboard && window.isSecureContext) {
+          await navigator.clipboard.writeText(value);
+        } else {
+          const temporary = element("textarea");
+          temporary.value = value;
+          temporary.style.position = "fixed";
+          temporary.style.opacity = "0";
+          document.body.append(temporary);
+          temporary.select();
+          const copied = document.execCommand("copy");
+          temporary.remove();
+          if (!copied) throw new Error("copy failed");
+        }
+        showToast("已复制到剪贴板");
+      } catch (error) {
+        showToast("复制失败，请手动选择内容");
+      }
+    }
+
+    function openMyPassword() {
+      const currentEmployee = DEMO_EMPLOYEES.find(function (employee) {
+        return employee.id === DEMO_CURRENT_USER_ID;
+      });
+      myPasswordValue.textContent = currentEmployee && currentEmployee.demoPassword
+        ? currentEmployee.demoPassword
+        : "暂未设置";
+      passwordDialog.hidden = false;
+      closePasswordDialog.focus();
+    }
+
+    function closeMyPassword() {
+      passwordDialog.hidden = true;
+      viewMyPasswordBtn.focus();
+    }
+
+    function initialize() {
+      const currentEmployee = DEMO_EMPLOYEES.find(function (employee) {
+        return employee.id === DEMO_CURRENT_USER_ID;
+      });
+      document.getElementById("currentUserName").textContent =
+        currentEmployee ? currentEmployee.name : "当前用户";
+
+      departmentSelect.add(new Option("全部部门", ""));
+      const departments = Array.from(new Set(
+        DEMO_EMPLOYEES.map(function (employee) { return employee.department; })
+      ));
+      departments.forEach(function (department) {
+        departmentSelect.add(new Option(department, department));
+      });
+
+      departmentSelect.addEventListener("change", refreshPeople);
+      personSelect.addEventListener("change", showSelectedPerson);
+      searchInput.addEventListener("input", refreshPeople);
+      clearSearch.addEventListener("click", function () {
+        searchInput.value = "";
+        refreshPeople();
+        searchInput.focus();
+      });
+
+      viewMyPasswordBtn.addEventListener("click", openMyPassword);
+      closePasswordDialog.addEventListener("click", closeMyPassword);
+      passwordDialog.addEventListener("click", function (event) {
+        if (event.target === passwordDialog) closeMyPassword();
+      });
+      document.addEventListener("keydown", function (event) {
+        if (event.key === "Escape" && !passwordDialog.hidden) closeMyPassword();
+      });
+      copyMyPasswordBtn.addEventListener("click", function () {
+        const value = myPasswordValue.textContent;
+        if (value && value !== "暂未设置") copyText(value);
+      });
+
+      refreshPeople();
+    }
+
+    initialize();
+  </script>
+</body>
+</html>
