@@ -27,7 +27,7 @@ def integer(v):
 def due(v):
     v=str(v or "").strip()
     if not v:return ""
-    try:return dt.datetime.fromisoformat(v).strftime("%Y-%m-%d %H:%M")
+    try:return dt.datetime.fromisoformat(v+("T23:59" if len(v)==10 else "")).strftime("%Y-%m-%d %H:%M")
     except ValueError:raise Invalid("预计归还时间格式无效")
 def log(c,user,action,code="",detail=""):
     c.execute("INSERT INTO ops(username,action,asset_code,detail) VALUES(?,?,?,?)",(user,action,code,detail))
@@ -55,8 +55,10 @@ def open_qty(c,aid,pid=None):
     return int(c.execute("SELECT COALESCE(SUM(MAX(0,"+NUM+")),0) FROM txns WHERE asset_id=? AND checkin_at=''"+(" AND person_id=?" if pid is not None else ""),(aid,pid) if pid is not None else (aid,)).fetchone()[0])
 def pending_qty(c,aid,kind="out"):
     return int(c.execute("SELECT COALESCE(SUM(qty),0) FROM pending WHERE asset_id=? AND ptype=? AND status='pending'",(aid,kind)).fetchone()[0])
+def blocked_status(a):
+    return str(a.get("status") or "").strip().startswith(("维修","故障","长期领用","停用","报废","私有"))
 def can_out(a):
-    return not a["is_consumable"] and a["availability"]=="active" and a["status"] not in ("维修","长期领用","停用","报废")
+    return not a["is_consumable"] and a["availability"]=="active" and not blocked_status(a)
 def change_stock(c,aid,delta):
     if c.execute("UPDATE assets SET stock=stock+? WHERE id=? AND stock+?>=0 AND stock+?<=CAST(COALESCE(NULLIF(qty,''),'1') AS INTEGER)",(delta,aid,delta,delta)).rowcount!=1:raise Invalid("库存不足或台账数量异常，请核对")
 def loan(c,a,pid,n,user,due_at,note):
@@ -79,6 +81,7 @@ def operate(c,role,user,kind,b):
     if kind=="out":
         n=integer(b.get("qty",1));d=due(b.get("due_at"))
         if not can_out(a):raise Invalid(a["name"]+" 当前不可借出")
+        if role=="staff" and (not d or d<=dt.datetime.now().strftime("%Y-%m-%d %H:%M")):raise Invalid("请选择未来的预计归还时间")
         pid=person(c,user) if role=="staff" else integer(b.get("person_id"))
         if not one(c,"SELECT id FROM people WHERE id=?",(pid,)):raise Invalid("借用人不存在")
         if role=="staff" and one(c,"SELECT id FROM pending WHERE asset_id=? AND person_id=? AND ptype='out' AND status='pending'",(aid,pid)):raise Invalid(a["name"]+" 已有待审核借出申请")
@@ -132,7 +135,7 @@ def review(c,role,user,b,cancel=False):
             return_items(c,a,p["person_id"],n,user)
             c.execute("INSERT INTO v4_inspections(pending_id,asset_id,person_id,result,note,photo,reviewer) VALUES(?,?,?,?,?,?,?)",(p["id"],a["id"],p["person_id"],result,note,photo,user))
             if result!="完好":
-                c.execute("UPDATE assets SET availability='paused' WHERE id=?",(a["id"],))
+                c.execute("UPDATE assets SET availability='paused',repair_note=? WHERE id=?",(result+"："+note,a["id"]))
                 c.execute("INSERT INTO repairs(asset_id,repair_note,founder,handle_status) VALUES(?,?,?,'待处理')",(a["id"],result+"："+note,user))
     elif p["ptype"]=="out":change_stock(c,a["id"],n)
     c.execute("UPDATE pending SET status=?,reviewer=?,reason=?,reviewed_at=datetime('now','localtime') WHERE id=?",("approved" if action=="approve" else "rejected",user,reason,p["id"]))
@@ -143,17 +146,22 @@ def availability(c,user,ids,state):
     for aid in set(map(integer,ids)):
         a=asset(c,aid)
         if state=="archived" and (open_qty(c,aid) or pending_qty(c,aid) or pending_qty(c,aid,"in")):raise Invalid(a["name"]+" 有在借或待审记录，请先处理")
+        if state=="active" and blocked_status(a):raise Invalid(a["name"]+" 的设备状态仍限制借用，请先核验并更新状态")
+        if state=="active" and a["availability"]=="paused":
+            c.execute("UPDATE repairs SET fixed_at=datetime('now','localtime'),handle_status='已处理' WHERE asset_id=? AND fixed_at=''",(aid,))
         c.execute("UPDATE assets SET availability=? WHERE id=?",(state,aid))
         log(c,user,{"active":"启用","paused":"暂停借用","archived":"归档"}[state],a["code"],a["name"])
     return {"ok":1,"deleted":len(set(ids)),"msg":"已更新资产状态，历史记录保留"}
 def assets(c,params,role):
     sql="SELECT a.*,COALESCE(cat.is_consumable,0) is_consumable FROM assets a LEFT JOIN categories cat ON cat.name=a.category WHERE 1=1";args=[]
     get=lambda k,d="":params.get(k,[d])[0]
-    if role=="staff":sql+=" AND a.availability!='archived'"
-    elif get("availability"):
+    if role=="staff" or not get("availability"):sql+=" AND a.availability!='archived'"
+    elif get("availability")!="all":
         sql+=" AND a.availability=?";args.append(get("availability"))
     for k,col in [("cat","category"),("wh","warehouse"),("status","status")]:
-        if get(k) not in ("","全部"):sql+=" AND a."+col+"=?";args.append(get(k))
+        if get(k) not in ("","全部"):
+            if k=="status" and get(k)=="维修":sql+=" AND (a.status LIKE '维修%' OR a.status LIKE '故障%' OR (a.availability='paused' AND EXISTS(SELECT 1 FROM repairs r WHERE r.asset_id=a.id AND r.fixed_at='')))"
+            else:sql+=" AND a."+col+"=?";args.append(get(k))
     if get("kw"):
         cols=["name","code","location","pos_code","warehouse","holder","spec","serial_no","brand"]
         sql+=" AND ("+" OR ".join("a."+x+" LIKE ?" for x in cols)+")";args+=["%"+get("kw")+"%"]*len(cols)
@@ -162,9 +170,9 @@ def assets(c,params,role):
         a["out"]=open_qty(c,a["id"]);a["reserved"]=pending_qty(c,a["id"]);a["can_borrow"]=can_out(a);a["borrowed"]="借出" if a["out"] else "在库"
     return data
 def stats(c):
-    data=assets(c,{},"admin");active=[a for a in data if a["availability"]!="archived"]
+    data=assets(c,{"availability":["all"]},"admin");active=[a for a in data if a["availability"]!="archived"]
     now=dt.datetime.now().strftime("%Y-%m-%d %H:%M")
-    return {"records":len(active),"total":sum(app._num(a["qty"],1) for a in active),"physical":sum(app._num(a["stock"],0)+a["reserved"] for a in active),"available":sum(app._num(a["stock"],0) for a in active if a["can_borrow"] or (a["is_consumable"] and a["availability"]=="active" and a["status"]!="维修")),"reserved":sum(a["reserved"] for a in active),"borrowed":sum(a["out"] for a in active),"unavailable":sum(app._num(a["stock"],0) for a in active if not a["can_borrow"] and not (a["is_consumable"] and a["availability"]=="active" and a["status"]!="维修")),"repair":sum(1 for a in active if a["status"]=="维修" or a["availability"]=="paused"),"archived":len(data)-len(active),"pending":c.execute("SELECT COUNT(*) FROM pending WHERE status='pending'").fetchone()[0],"overdue":c.execute("SELECT COUNT(*) FROM txns WHERE checkin_at='' AND due_at!='' AND due_at<?",(now,)).fetchone()[0]}
+    return {"records":len(active),"total":sum(app._num(a["qty"],1) for a in active),"physical":sum(app._num(a["stock"],0)+a["reserved"] for a in active),"available":sum(app._num(a["stock"],0) for a in active if a["can_borrow"] or (a["is_consumable"] and a["availability"]=="active" and not blocked_status(a))),"reserved":sum(a["reserved"] for a in active),"borrowed":sum(a["out"] for a in active),"unavailable":sum(app._num(a["stock"],0) for a in active if not a["can_borrow"] and not (a["is_consumable"] and a["availability"]=="active" and not blocked_status(a))),"repair":sum(1 for a in active if blocked_status(a) or a["availability"]=="paused"),"archived":len(data)-len(active),"pending":c.execute("SELECT COUNT(*) FROM pending WHERE status='pending'").fetchone()[0],"overdue":c.execute("SELECT COUNT(*) FROM txns WHERE checkin_at='' AND due_at!='' AND due_at<?",(now,)).fetchone()[0]}
 def save_count(c,user,b):
     wh=str(b.get("warehouse") or "");day=str(b.get("check_date") or dt.date.today())
     try:dt.date.fromisoformat(day)
@@ -188,7 +196,7 @@ class Handler(ui.Handler):
         u=urlparse(self.path);p=u.path;qs=parse_qs(u.query)
         if p=="/workflow_ui.js":
             return self._send(200,Path(__file__).with_name("workflow_ui.js").read_text(encoding="utf-8"),"application/javascript; charset=utf-8")
-        if p=="/workflow" or p in ("/api/assets","/api/v4/stats","/api/v4/scan","/api/v4/loans","/api/v4/inspections") or p.startswith("/a/") or p in ("/","/index","/admin","/labels"):
+        if p=="/workflow" or p in ("/api/assets","/api/v4/stats","/api/v4/scan","/api/v4/loans","/api/v4/inspections","/api/v4/inspection-photo","/api/v4/count","/api/out") or p.startswith("/a/") or p in ("/","/index","/admin","/labels"):
             if not self._authed():return self._deny(p)
             role,user=self._role(),self._user()
             if role not in ("staff","admin","viewer"):return self._send(403,{"error":"无权限"})
@@ -213,24 +221,57 @@ class Handler(ui.Handler):
                 if p=="/api/v4/loans":
                     if role!="staff":return self._send(403,{"error":"摄影师专用"})
                     return self._send(200,rows(c,"SELECT t.id,a.code,a.name,a.pos_code,t.checkout_at,t.due_at,("+NUM+") remaining FROM txns t JOIN assets a ON a.id=t.asset_id JOIN people p ON p.id=t.person_id WHERE p.name=? AND t.checkin_at='' ORDER BY t.checkout_at DESC",(user,)))
+                if p=="/api/out":
+                    if role=="staff":return self._send(403,{"error":"需要管理权限"})
+                    result=rows(c,"SELECT t.*,a.code,a.name AS asset_name,p.name AS person_name,("+NUM+") remaining FROM txns t JOIN assets a ON a.id=t.asset_id JOIN people p ON p.id=t.person_id WHERE t.checkin_at='' ORDER BY t.checkout_at DESC")
+                    for x in result:x["overdue"]=bool(x["due_at"] and due(x["due_at"])<dt.datetime.now().strftime("%Y-%m-%d %H:%M"))
+                    return self._send(200,result)
+                if p=="/api/v4/count":
+                    if role!="admin":return self._send(403,{"error":"需要库管权限"})
+                    wh=qs.get("warehouse",[""])[0];day=qs.get("check_date",[""])[0]
+                    return self._send(200,rows(c,"SELECT s.* FROM stocktakes s JOIN (SELECT MAX(id) id FROM stocktakes WHERE warehouse=? AND check_date=? GROUP BY asset_id) latest ON s.id=latest.id",(wh,day)))
                 if p=="/api/v4/inspections":
                     if role!="admin":return self._send(403,{"error":"需要库管权限"})
-                    return self._send(200,rows(c,"SELECT i.*,a.code,a.name FROM v4_inspections i JOIN assets a ON a.id=i.asset_id ORDER BY i.id DESC LIMIT 200"))
+                    return self._send(200,rows(c,"SELECT i.id,i.result,i.note,i.reviewer,i.created_at,i.photo!='' has_photo,a.code,a.name FROM v4_inspections i JOIN assets a ON a.id=i.asset_id ORDER BY i.id DESC LIMIT 200"))
+                if p=="/api/v4/inspection-photo":
+                    if role!="admin":return self._send(403,{"error":"需要库管权限"})
+                    x=one(c,"SELECT photo FROM v4_inspections WHERE id=?",(qs.get("id",[""])[0],))
+                    if not x or not x["photo"]:return self._send(404,{"error":"照片不存在"})
+                    header,data=x["photo"].split(",",1);raw=base64.b64decode(data);mime="image/png" if "image/png" in header else "image/jpeg"
+                    self.send_response(200);self.send_header("Content-Type",mime);self.send_header("Content-Length",str(len(raw)));self.send_header("Cache-Control","private, no-store");self.send_header("X-Content-Type-Options","nosniff");self.end_headers();self.wfile.write(raw);return
             if p.startswith("/a/") and role=="staff":
                 code=unquote(p.rsplit("/",1)[-1])
                 return self._send(200,work_page(role,user).replace("V4.work("+json.dumps(role)+")","V4.work("+json.dumps(role)+","+json.dumps(code).replace("<","\\u003c")+")"),HTML)
             if p in ("/","/index","/admin","/labels"):
                 if role=="staff":
                     if p in ("/admin","/labels"):return self._send(403,{"error":"需要库管权限"})
-                    html=ui.shell("恩万器材",user,ui.STAFF,ui.STAFF_JS.replace("__P__",json.dumps(P)))
+                    html=ui.shell("恩万器材",user,ui.STAFF,ui.STAFF_JS.replace("__P__",json.dumps(P)).replace("借出或预占：","实际借出：").replace("h(x.out)+","h(x.out)+' · 预占：'+h(x.reserved)+"))
                 else:html=ui.admin_page(role)
-                return self._send(200,html.replace("</body>",'<script src="'+P+'/workflow_ui.js"></script><script>V4.enhance('+json.dumps(role)+')</script></body>'),HTML)
+                return self._send(200,html.replace("</head>","<script>window.V4_INITIAL_HASH=location.hash</script></head>",1).replace("</body>",'<script src="'+P+'/workflow_ui.js"></script><script>V4.enhance('+json.dumps(role)+')</script></body>'),HTML)
         return super().do_GET()
     def do_POST(self):
         path=urlparse(self.path).path
         handled={"/api/checkout","/api/checkin","/api/pending/review","/api/pending/cancel","/api/v4/batch","/api/assets/delete","/api/v4/availability","/api/v4/stocktake","/api/consume"}
         with LOCK:
-            if path not in handled:return super().do_POST()
+            if path not in handled:
+                if path in ("/api/assets/update","/api/assets/bulk","/api/assets/bulk-xlsx","/api/assets","/api/asset/status"):
+                    if not self._authed():return self._deny(path)
+                    if self._role()!="admin":return self._send(403,{"error":"需要库管权限"})
+                    self._body_cache=self._read_body()
+                    try:
+                        b=self._body_cache
+                        if path=="/api/assets/update":
+                            with app.db() as c:
+                                a=asset(c,integer(b.get("id")));committed=open_qty(c,a["id"])+pending_qty(c,a["id"])
+                                if app._num(b.get("qty",a["qty"]),0)<committed or (b.get("status")=="长期领用" and committed):raise Invalid("存在借用或预占，不能减至已占数量以下或改长期领用")
+                        if path in ("/api/assets/bulk","/api/assets/bulk-xlsx"):
+                            with app.db() as c:
+                                if one(c,"SELECT id FROM pending WHERE status='pending' LIMIT 1") or one(c,"SELECT id FROM txns WHERE checkin_at='' LIMIT 1"):
+                                    raise Invalid("存在在借或预占；为避免旧导入程序覆盖库存，请先完成相关借还或用单条编辑")
+                        return super().do_POST()
+                    except (Invalid,TypeError,ValueError,AttributeError) as ex:return self._send(400,{"error":str(ex)})
+                    finally:del self._body_cache
+                return super().do_POST()
             if not self._authed():return self._deny(path)
             role,user=self._role(),self._user()
             if role not in ("staff","admin"):return self._send(403,{"error":"需要操作权限"})
@@ -260,7 +301,7 @@ class Handler(ui.Handler):
                     elif path=="/api/v4/stocktake":result=save_count(c,user,b)
                     elif path=="/api/consume":
                         a=asset(c,integer(b.get("asset_id")));n=integer(b.get("qty"))
-                        if not a["is_consumable"] or a["availability"]!="active" or a["status"]=="维修":raise Invalid("该耗材不可领用")
+                        if not a["is_consumable"] or a["availability"]!="active" or blocked_status(a):raise Invalid("该耗材不可领用")
                         change_stock(c,a["id"],-n)
                         c.execute("INSERT INTO consume_txns(asset_id,qty,person,used_for,note) VALUES(?,?,?,?,?)",(a["id"],n,b.get("person") or user,b.get("used_for") or "",b.get("note") or ""))
                         log(c,user,"领用耗材",a["code"],str(n));result={"ok":1}
