@@ -35,7 +35,7 @@ def init():
     app.init_db()
     with app.db() as c:
         c.execute("BEGIN IMMEDIATE")
-        for table,col,decl in [("assets","availability","TEXT DEFAULT 'active'"),("pending","due_at","TEXT DEFAULT ''")]:
+        for table,col,decl in [("assets","availability","TEXT DEFAULT 'active'"),("pending","due_at","TEXT DEFAULT ''"),("repairs","founder","TEXT DEFAULT ''"),("repairs","handle_status","TEXT DEFAULT ''"),("repairs","fixer","TEXT DEFAULT ''")]:
             if col not in [r[1] for r in c.execute("PRAGMA table_info("+table+")")]:
                 c.execute("ALTER TABLE "+table+" ADD COLUMN "+col+" "+decl)
         c.executescript("""CREATE TABLE IF NOT EXISTS v4_inspections(id INTEGER PRIMARY KEY,pending_id INTEGER UNIQUE REFERENCES pending(id),asset_id INTEGER NOT NULL REFERENCES assets(id),person_id INTEGER REFERENCES people(id),result TEXT NOT NULL,note TEXT DEFAULT '',photo TEXT DEFAULT '',reviewer TEXT,created_at TEXT DEFAULT (datetime('now','localtime')));
@@ -196,7 +196,7 @@ class Handler(ui.Handler):
         u=urlparse(self.path);p=u.path;qs=parse_qs(u.query)
         if p=="/workflow_ui.js":
             return self._send(200,Path(__file__).with_name("workflow_ui.js").read_text(encoding="utf-8"),"application/javascript; charset=utf-8")
-        if p=="/workflow" or p in ("/api/assets","/api/v4/stats","/api/v4/scan","/api/v4/loans","/api/v4/inspections","/api/v4/inspection-photo","/api/v4/count","/api/out") or p.startswith("/a/") or p in ("/","/index","/admin","/labels"):
+        if p=="/workflow" or p in ("/api/assets","/api/v4/stats","/api/v4/scan","/api/v4/loans","/api/v4/inspections","/api/v4/inspection-photo","/api/v4/count","/api/v4/ops","/api/out") or p.startswith("/a/") or p in ("/","/index","/admin","/labels"):
             if not self._authed():return self._deny(p)
             role,user=self._role(),self._user()
             if role not in ("staff","admin","viewer"):return self._send(403,{"error":"无权限"})
@@ -226,6 +226,26 @@ class Handler(ui.Handler):
                     result=rows(c,"SELECT t.*,a.code,a.name AS asset_name,p.name AS person_name,("+NUM+") remaining FROM txns t JOIN assets a ON a.id=t.asset_id JOIN people p ON p.id=t.person_id WHERE t.checkin_at='' ORDER BY t.checkout_at DESC")
                     for x in result:x["overdue"]=bool(x["due_at"] and due(x["due_at"])<dt.datetime.now().strftime("%Y-%m-%d %H:%M"))
                     return self._send(200,result)
+                if p=="/api/v4/ops":
+                    if role!="admin":return self._send(403,{"error":"需要库管权限"})
+                    try:
+                        page=max(1,min(100000,int(qs.get("page",["1"])[0])))
+                        size=max(1,min(100,int(qs.get("size",["30"])[0])))
+                        filters=[];args=[]
+                        for key,col in (("user","username"),("action","action"),("code","asset_code")):
+                            v=qs.get(key,[""])[0].strip()
+                            if v:filters.append(col+" LIKE ?");args.append("%"+v+"%")
+                        for key,op in (("start",">="),("end","<")):
+                            v=qs.get(key,[""])[0]
+                            if v:
+                                day=dt.date.fromisoformat(v)
+                                if key=="end":day+=dt.timedelta(days=1)
+                                filters.append("created_at"+op+"?");args.append(day.isoformat())
+                        where=(" WHERE "+" AND ".join(filters)) if filters else ""
+                        total=c.execute("SELECT COUNT(*) FROM ops"+where,args).fetchone()[0]
+                        data=rows(c,"SELECT id,username,action,asset_code,detail,created_at FROM ops"+where+" ORDER BY id DESC LIMIT ? OFFSET ?",args+[size,(page-1)*size])
+                        return self._send(200,{"items":data,"total":total,"page":page,"size":size})
+                    except (ValueError,OverflowError):return self._send(400,{"error":"筛选日期或页码无效"})
                 if p=="/api/v4/count":
                     if role!="admin":return self._send(403,{"error":"需要库管权限"})
                     wh=qs.get("warehouse",[""])[0];day=qs.get("check_date",[""])[0]
@@ -251,7 +271,7 @@ class Handler(ui.Handler):
         return super().do_GET()
     def do_POST(self):
         path=urlparse(self.path).path
-        handled={"/api/checkout","/api/checkin","/api/pending/review","/api/pending/cancel","/api/v4/batch","/api/assets/delete","/api/v4/availability","/api/v4/stocktake","/api/consume"}
+        handled={"/api/checkout","/api/checkin","/api/pending/review","/api/pending/cancel","/api/v4/batch","/api/assets/delete","/api/v4/availability","/api/v4/stocktake","/api/consume","/api/v4/repair-finish","/api/people/delete"}
         with LOCK:
             if path not in handled:
                 if path in ("/api/assets/update","/api/assets/bulk","/api/assets/bulk-xlsx","/api/assets","/api/asset/status"):
@@ -275,7 +295,7 @@ class Handler(ui.Handler):
             if not self._authed():return self._deny(path)
             role,user=self._role(),self._user()
             if role not in ("staff","admin"):return self._send(403,{"error":"需要操作权限"})
-            if path in ("/api/pending/review","/api/assets/delete","/api/v4/availability","/api/v4/stocktake","/api/consume") and role!="admin":return self._send(403,{"error":"需要库管权限"})
+            if path in ("/api/pending/review","/api/assets/delete","/api/v4/availability","/api/v4/stocktake","/api/consume","/api/v4/repair-finish","/api/people/delete") and role!="admin":return self._send(403,{"error":"需要库管权限"})
             if int(self.headers.get("Content-Length",0))>3500000:return self._send(413,{"error":"请求过大"})
             b=self._read_body()
             if not isinstance(b,dict):return self._send(400,{"error":"参数错误"})
@@ -299,6 +319,21 @@ class Handler(ui.Handler):
                             c.execute("INSERT INTO v4_batches(user,request_id,payload,result) VALUES(?,?,?,?)",(user,rid,payload,json.dumps(result,ensure_ascii=False)))
                     elif path in ("/api/assets/delete","/api/v4/availability"):result=availability(c,user,b.get("ids") or [b.get("id")], "archived" if path.endswith("delete") else b.get("state"))
                     elif path=="/api/v4/stocktake":result=save_count(c,user,b)
+                    elif path=="/api/people/delete":
+                        pid=integer(b.get("id"))
+                        if one(c,"SELECT id FROM txns WHERE person_id=? LIMIT 1",(pid,)) or one(c,"SELECT id FROM pending WHERE person_id=? LIMIT 1",(pid,)):
+                            raise Invalid("人员存在历史借还或审核记录，不能删除；可保留人员档案")
+                        c.execute("DELETE FROM people WHERE id=?",(pid,))
+                        log(c,user,"删除人员","",str(pid));result={"ok":1}
+                    elif path=="/api/v4/repair-finish":
+                        aid=integer(b.get("asset_id"));a=asset(c,aid)
+                        if a["availability"]=="archived":raise Invalid("已归档器材不能结束维修")
+                        if not one(c,"SELECT id FROM repairs WHERE asset_id=? AND COALESCE(fixed_at,'')='' LIMIT 1",(aid,)) and not str(a["status"] or "").startswith(("维修","故障")):
+                            raise Invalid("没有待处理维修")
+                        if str(a["status"] or "").startswith(("私有","长期领用","报废","停用")):raise Invalid("设备状态限制恢复借用，请先核对")
+                        c.execute("UPDATE repairs SET fixed_at=datetime('now','localtime'),handle_status='已处理',fixer=? WHERE asset_id=? AND COALESCE(fixed_at,'')='' ",(user,aid))
+                        c.execute("UPDATE assets SET availability='active',status=CASE WHEN status LIKE '维修%' OR status LIKE '故障%' THEN '正常' ELSE status END WHERE id=?",(aid,))
+                        log(c,user,"维修完成",a["code"],str(b.get("note") or "")[:2000]);result={"ok":1}
                     elif path=="/api/consume":
                         a=asset(c,integer(b.get("asset_id")));n=integer(b.get("qty"))
                         if not a["is_consumable"] or a["availability"]!="active" or blocked_status(a):raise Invalid("该耗材不可领用")
