@@ -1,6 +1,6 @@
 /* V4 mobile workflow. No demo records or persisted personal data in source. */
 const V4=(()=>{
-const P='/qicai', $=id=>document.getElementById(id), H=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const P=document.currentScript?new URL('.',document.currentScript.src).pathname.replace(/\/$/,''):'/qicai', $=id=>document.getElementById(id), H=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const link=(mode)=>P+'/workflow?mode='+mode;
 async function api(path,body){const r=await fetch(P+path,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});if(r.redirected){location.href=r.url;throw Error('请重新登录')}const d=await r.json();if(!r.ok||d.error)throw Error(d.error||'请求失败');return d}
 const stateName=s=>({active:'启用',paused:'暂停借用',archived:'已归档'})[s]||s;
@@ -136,6 +136,9 @@ function setupManagement(main,nav){
  while(more.firstChild)retained.append(more.firstChild);
  more.append(retained);const center=document.createElement('div');center.innerHTML='<div class="panel"><h2>后台管理</h2><p class="sub">资产维护 · 业务管理 · 系统管理</p></div>';more.append(center);
  for(const [name,items] of groups){const g=document.createElement('section');g.className='v4-manage-group';g.innerHTML='<h3>'+name+'</h3><div class="v4-manage-grid"></div>';const grid=g.lastElementChild;for(const [key,label] of items){const btn=document.createElement(external[key]?'a':'button');if(external[key])btn.href=link(external[key]);else{btn.type='button';btn.onclick=()=>openManagement(key)}btn.innerHTML=svg(key)+'<span>'+label+'</span>';grid.append(btn)}center.append(g)}
+ // Legacy manual count must never submit preselected "in stock" values.
+ if(typeof window.renderStocktake==='function'){const oldRender=window.renderStocktake;window.renderStocktake=function(){oldRender();document.querySelectorAll('#stTbl select[id^="st_act_"]').forEach(sel=>{if(![...sel.options].some(o=>o.value===''))sel.insertBefore(new Option('未盘点（不提交）',''),sel.firstChild);sel.value=''})}}
+ window.saveStocktake=async()=>{const all=window._stFiltered||[],items=all.map(a=>({asset_id:a.id,actual_result:$('st_act_'+a.id)?.value||'',diff_note:$('st_diff_'+a.id)?.value||''})).filter(x=>x.actual_result);if(!items.length)return alert('请先逐项确认实盘结果');if(!confirm('提交已确认 '+items.length+' 项？未确认项不提交。'))return;try{const r=await api('/api/v4/stocktake',{warehouse:$('st_wh').value,check_date:$('st_date').value,items});alert('已保存 '+r.saved+' 项');if(typeof window.loadStocktake==='function')window.loadStocktake()}catch(e){alert(e.message)}};
  function openManagement(key){if(key==='stocktake'){select('stocktake');const el=$('stocktake');if(el&&!$('v4ScanCountLink')){const a=document.createElement('a');a.id='v4ScanCountLink';a.href=link('stocktake');a.className='v4-entry';a.textContent='进入扫码盘点（推荐）';el.querySelector('.v4-subhead')?.after(a)}invokeLegacy(key);return}
  if(key==='people'||key==='labels'){invokeLegacy(key);return}
  select(key);if(key==='categories')loadCategoryToggles();if(key==='locations')loadLocations();if(key==='ops'){logPage=1;loadLogs()}if(key==='repair')loadRepairs();
