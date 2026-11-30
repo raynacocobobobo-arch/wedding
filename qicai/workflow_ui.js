@@ -62,6 +62,89 @@ async function showInspection(id){const p=await api('/api/pending');const row=p.
  const dlg=document.createElement('dialog');dlg.style.cssText='width:min(92vw,460px);border:1px solid #dfe5ec;border-radius:12px;padding:18px;color:#263b54';dlg.innerHTML='<h2>归还验货</h2><p>'+H(row.asset_name)+' · '+H(row.qty)+' 件 · '+H(row.requester)+'</p><label>验货结果<select id="viresult" class="wide"><option>完好</option><option>损坏</option><option>缺少配件</option></select></label><p class="sub">异常需说明并拍照，将暂停该器材档案借用；正常归还无需拍照。</p><textarea id="vinote" style="width:100%;min-height:70px" placeholder="异常情况说明"></textarea><label class="v4-photo">拍照 / 选择照片<input id="vifile" type="file" accept="image/*" capture="environment"></label><p id="vierror" role="status"></p><div class="row"><button id="viapprove">确认验货并归还</button><button class="light" id="viclose">取消</button></div>';document.body.append(dlg);dlg.showModal();$('viclose').onclick=()=>dlg.close();dlg.addEventListener('close',()=>dlg.remove());
  $('viapprove').onclick=async()=>{const b=$('viapprove');b.disabled=true;try{const f=$('vifile').files[0];let photo='';if(f){const u=URL.createObjectURL(f);try{const img=new Image();img.src=u;await img.decode();const s=Math.min(1,1200/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(img.width*s));c.height=Math.max(1,Math.round(img.height*s));c.getContext('2d').drawImage(img,0,0,c.width,c.height);photo=c.toDataURL('image/jpeg',.8)}finally{URL.revokeObjectURL(u)}}await api('/api/pending/review',{id,action:'approve',inspection:$('viresult').value,inspection_note:$('vinote').value,photo});dlg.close();refreshAdmin()}catch(e){$('vierror').textContent=e.message;b.disabled=false}}}
 function refreshAdmin(){['loadPendings','loadAssets','loadStats','loadOut'].forEach(k=>{if(typeof window[k]==='function')Promise.resolve(window[k]()).catch(()=>{})});window.dispatchEvent(new Event('v4refresh'))}
+
+// Management center: one navigation hierarchy, original business functions, V4 safety.
+function setupManagement(main,nav){
+ const more=$('morePage');if(!more)return;
+ const managementButton=nav.querySelector('[data-view="more"]');
+ if(!managementButton)return;
+ const titleMap={repair:'维修管理',people:'人员管理',labels:'二维码打印',stocktake:'月度盘点'};
+ const sections=new Map(),legacy=new Set(Object.keys(titleMap));
+ const style=document.createElement('style');
+ style.textContent='.v4-manage-group{margin:14px 0}.v4-manage-group h3{font-size:13px;color:#718096;margin:0 0 8px}.v4-manage-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.v4-manage-grid button,.v4-manage-grid a{min-height:86px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;background:#fff;color:#263b54;border:1px solid #dfe5ec;border-radius:12px;padding:8px 4px;text-decoration:none;font-size:13px;font-weight:600;text-align:center}.v4-manage-grid svg{height:24px;width:24px;stroke:#365a7e}.v4-subhead{display:flex;align-items:center;gap:12px;margin:0 0 12px}.v4-subhead h2{font-size:19px;margin:0}.v4-subhead button{min-height:40px}.v4-subpage .row input,.v4-subpage .row select{max-width:100%}.v4-filter{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.v4-filter input{width:100%;box-sizing:border-box}.v4-filter label{font-size:12px;color:#718096}.v4-filter label input{display:block;margin-top:4px}.v4-subpage .v4-card{overflow-wrap:anywhere}.v4-export{display:flex;flex-direction:column;gap:8px}.v4-export a{padding:14px;background:#eef3f8;color:#263b54;border-radius:8px}.v4-manage-grid button:focus-visible,.v4-manage-grid a:focus-visible{outline:2px solid #365a7e}@media(min-width:851px){.v4-manage-grid{grid-template-columns:repeat(4,minmax(0,1fr))}.v4-manage-grid button,.v4-manage-grid a{min-height:100px}}';
+ document.head.append(style);
+ const paths={
+  add:'M12 4v16M4 12h16',upload:'M4 18v3h16v-3M12 16V3M7 8l5-5 5 5',
+  categories:'M3 7l9-4 9 4-9 4zM3 12l9 4 9-4M3 17l9 4 9-4',
+  locations:'M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0zM12 10m-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0',
+  archive:'M3 4h18v5H3zM5 9v12h14V9M10 13h4',repair:'M14 6l4 4 4-4a7 7 0 0 1-9 9l-7 7-4-4 7-7a7 7 0 0 1 9-9z',
+  people:'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21v-3c0-3 4-5 8-5s8 2 8 5v3',
+  labels:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h3v3h-3zM21 14v7h-7',
+  stocktake:'M8 4H5v17h14V4h-3M9 3h6v4H9zM8 13l3 3 5-6',
+  inspections:'M3 7h4l2-3h6l2 3h4v14H3zM12 11a4 4 0 1 0 0 8 4 4 0 0 0 0-8',
+  exports:'M4 18v3h16v-3M12 3v12M7 10l5 5 5-5',
+  ops:'M5 3h14v18H5zM8 8h8M8 12h8M8 16h5',permissions:'M12 3l8 4v6c0 5-8 9-8 9s-8-4-8-9V7zM8 12l3 3 5-6'
+ };
+ function svg(k){return '<svg viewBox="0 0 24 24" fill="none" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="'+paths[k]+'"/></svg>'}
+ function subhead(title){const h=document.createElement('div');h.className='v4-subhead';h.innerHTML='<button type="button" class="light">← 管理</button><h2>'+H(title)+'</h2>';h.firstChild.onclick=()=>managementButton.click();return h}
+ function panel(key,title,html){const el=document.createElement('section');el.id='v4mg-'+key;el.className='v4-subpage hide';el.append(subhead(title));const body=document.createElement('div');body.innerHTML=html;el.append(body);main.append(el);sections.set(key,el);return el}
+ function select(key){
+   Array.from(main.children).forEach(x=>x.classList.add('hide'));
+   const el=sections.get(key)||$(key);
+   if(!el)return;
+   el.classList.remove('hide');el.classList.remove('v4-hidden');
+   nav.querySelectorAll('button').forEach(x=>{x.classList.remove('active');x.removeAttribute('aria-current')});
+   managementButton.classList.add('active');managementButton.setAttribute('aria-current','page');
+   history.replaceState(null,'','#manage-'+key);window.scrollTo(0,0);
+ }
+ function invokeLegacy(key){
+   select(key);const button=[...document.querySelectorAll('.tabs button')].find(b=>(b.getAttribute('onclick')||'').includes("tab('"+key+"'"));
+   if(button){button.click();history.replaceState(null,'','#manage-'+key)}
+ }
+ // Reuse original legacy pages and their form handlers without duplicating inputs.
+ for(const [key,title] of Object.entries(titleMap)){const el=$(key);if(el&&!el.querySelector('.v4-subhead'))el.prepend(subhead(title))}
+ const oldMaintenance=$('maintenance');
+ const category=panel('categories','器材分类','<div class="panel" id="v4CategoryBody"></div>');
+ const categoryCard=$('newcat')?.closest('.card');
+ if(categoryCard){$('v4CategoryBody').append(categoryCard);categoryCard.querySelectorAll('details').forEach(d=>{d.open=true;d.querySelector('summary')?.remove()})}
+ else if(oldMaintenance&&$('newcat'))$('v4CategoryBody').append($('newcat').parentElement,$('catList'));
+ const toggleBox=document.createElement('div');toggleBox.id='v4CategoryToggles';$('v4CategoryBody').append(toggleBox);
+ async function loadCategoryToggles(){try{const d=await api('/api/categories');toggleBox.innerHTML='<h3>耗材分类设置</h3>'+d.map(x=>'<label class="v4-check item"><input type="checkbox" data-cat-id="'+Number(x.id)+'" '+(x.is_consumable?'checked':'')+'> '+H(x.name)+' · 耗材</label>').join('')}catch(e){toggleBox.textContent=e.message}}
+ toggleBox.onchange=async e=>{const t=e.target,id=Number(t.dataset.catId);if(!id)return;const wanted=t.checked;if(!confirm('确认修改耗材分类？该分类下器材的领用规则将改变。')){t.checked=!wanted;return}t.disabled=true;try{await api('/api/categories/toggle',{id,is_consumable:wanted});await loadCategoryToggles();if(typeof loadCategories==='function')loadCategories()}catch(err){alert(err.message);t.checked=!wanted;t.disabled=false}};
+ if(typeof window.loadCategories==='function'){const orig=window.loadCategories;window.loadCategories=async function(){await orig();if(!category.classList.contains('hide'))await loadCategoryToggles()}}
+ const create=panel('add','新增器材','<div class="panel"><p>新增独立器材档案，支持自动编号、规格、采购、配件和库存下限。</p><button id="v4AddAsset" class="wide">新增器材</button></div>');
+ $('v4AddAsset').onclick=()=>window.addAssetDlg();
+ panel('upload','批量导入','<div class="panel"><p>支持粘贴 Excel 行、CSV 文件与 XLSX 工作簿。若存在在借或待审，V4 会阻止旧版批量覆盖库存。</p><button id="v4Import" class="wide">选择文件或粘贴导入</button></div><div class="panel"><h3>批量归档</h3><p class="sub">在台账选择器材，保留所有历史流水。</p><button id="v4BatchArchive" class="light wide">进入台账批量管理</button></div>');
+ $('v4Import').onclick=()=>{window.bulkImport();const f=$('f_bulkfile');if(f)f.accept='.xlsx,.csv,.txt,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'};
+ $('v4BatchArchive').onclick=()=>{nav.querySelector('[data-view="stock"]')?.click();const batch=$('batchExit')?.closest('.batch-tools');if(batch){batch.hidden=false;$('assets').classList.add('batch-mode')}else alert('当前版本没有批量选择工具')};
+ panel('locations','库位管理','<div class="panel"><h3>新增位置</h3><div class="row"><input id="v4locName" style="flex:1" maxlength="100" placeholder="位置名称 / 地址"><button id="v4locAdd">新增</button></div><p class="sub">现有库位不会因新增位置而改变。器材的库房及位置编码仍在器材详情内编辑。</p><p id="v4locMsg" role="status"></p></div><div class="panel"><h3>已登记位置</h3><div id="v4locList"></div></div>');
+ async function loadLocations(){try{const data=await api('/api/locations');$('v4locList').innerHTML=data.map(x=>'<div class="item">'+H(x.name)+'</div>').join('')||'暂无登记位置'}catch(e){$('v4locMsg').textContent=e.message}}
+ $('v4locAdd').onclick=async()=>{const n=$('v4locName').value.trim();if(!n)return;$('v4locAdd').disabled=true;try{await api('/api/locations',{name:n});$('v4locName').value='';$('v4locMsg').textContent='已新增';await loadLocations();if(typeof loadLocs==='function')await loadLocs()}catch(e){$('v4locMsg').textContent=e.message}finally{$('v4locAdd').disabled=false}};
+ panel('exports','数据导出','<div class="panel v4-export"><a href="'+P+'/api/export">完整数据 · Excel（器材、人员、借还）</a><a href="'+P+'/api/export?type=people">人员档案 · CSV</a><a href="'+P+'/api/export?type=txns">借还记录 · CSV</a><p class="sub">导出包含真实内部数据，请妥善保存。导出文件不是数据库的完整备份。</p></div>');
+ panel('ops','操作日志','<div class="panel"><div class="v4-filter"><label>开始日期<input id="v4logStart" type="date"></label><label>结束日期<input id="v4logEnd" type="date"></label><label>操作人<input id="v4logUser" placeholder="姓名"></label><label>操作类型<input id="v4logAction" placeholder="借出 / 归还 / 审核"></label><label>器材编号<input id="v4logCode" placeholder="编号"></label></div><button id="v4logSearch" class="wide" style="margin-top:10px">查询</button><p id="v4logSummary" class="sub"></p><div id="v4logList"></div><div class="row spread"><button id="v4logPrev" class="light">上一页</button><button id="v4logNext" class="light">下一页</button></div></div>');
+ let logPage=1,logSeq=0;
+ async function loadLogs(){const seq=++logSeq;const p=new URLSearchParams({page:String(logPage),size:'30',start:$('v4logStart').value,end:$('v4logEnd').value,user:$('v4logUser').value,action:$('v4logAction').value,code:$('v4logCode').value});try{const d=await api('/api/v4/ops?'+p);if(seq!==logSeq)return;$('v4logSummary').textContent='共 '+d.total+' 条 · 第 '+d.page+' 页';$('v4logList').innerHTML=d.items.map(x=>'<article class="v4-card"><b>'+H(x.action||'操作')+'</b><p class="sub">'+H(x.created_at)+' · '+H(x.username||'—')+' · '+H(x.asset_code||'—')+'</p><div>'+H(x.detail)+'</div></article>').join('')||'没有符合条件的日志';$('v4logPrev').disabled=d.page<=1;$('v4logNext').disabled=d.page*d.size>=d.total}catch(e){if(seq===logSeq)$('v4logSummary').textContent=e.message}}
+ $('v4logSearch').onclick=()=>{logPage=1;loadLogs()};$('v4logPrev').onclick=()=>{logPage=Math.max(1,logPage-1);loadLogs()};$('v4logNext').onclick=()=>{logPage++;loadLogs()};
+ panel('permissions','账号权限','<div class="panel"><h3>统一账号与权限</h3><p>当前角色：库管（管理员）。登录身份、密码和角色授权由统一 SSO 管理。</p><p class="sub">人员档案用于器材借还，与登录账号不是同一数据。旧本地账号表不作为授权入口，不在此创建密码。</p><a class="v4-entry" href="/">返回统一工作台</a></div>');
+ panel('repair','维修管理','<div class="panel"><h3>待处理维修 / 故障</h3><div id="v4RepairOpen"></div><p id="v4RepairMsg" role="status"></p></div><div class="panel"><h3>维修历史</h3><div id="v4RepairHistory"></div></div>');
+ async function loadRepairs(){try{const [all,history]=await Promise.all([api('/api/assets'),api('/api/repairs')]);const openIds=new Set(history.filter(x=>!x.fixed_at).map(x=>x.asset_id));const active=all.filter(x=>x.availability!=='archived'&&(openIds.has(x.id)||/^(维修|故障)/.test(x.status||'')));$('v4RepairOpen').innerHTML=active.map(x=>'<article class="v4-card"><h3>'+H(x.name)+'</h3><p class="sub">'+H(x.code)+' · '+H(x.status)+' · '+H(x.pos_code||x.location)+'</p><p>'+H(x.repair_note||'待核验')+'</p><button class="light" data-edit="'+x.id+'">编辑详情</button> <button data-finish="'+x.id+'">确认修好</button></article>').join('')||'暂无待处理维修';$('v4RepairHistory').innerHTML=history.map(x=>'<article class="v4-card"><b>'+H(x.asset_name)+'</b><p class="sub">'+H(x.code)+' · '+H(x.started_at)+' · '+H(x.fixed_at||'未完结')+'</p><p>'+H(x.repair_note)+'</p></article>').join('')||'暂无维修历史'}catch(e){$('v4RepairMsg').textContent=e.message}}
+ $('v4RepairOpen').onclick=async e=>{const t=e.target.closest('button');if(!t)return;try{if(t.dataset.edit){const a=await api('/api/assets');if(typeof curAssets!=='undefined')curAssets=a;window.editAsset(Number(t.dataset.edit));return}if(!t.dataset.finish)return;const note=prompt('确认器材已修好并可恢复借用。填写维修结论（可选）：','');if(note===null)return;t.disabled=true;await api('/api/v4/repair-finish',{asset_id:Number(t.dataset.finish),note});await loadRepairs();refreshAdmin()}catch(err){$('v4RepairMsg').textContent=err.message;t.disabled=false}};
+ const groups=[['资产管理',[['add','新增器材'],['upload','批量导入'],['categories','器材分类'],['locations','库位管理'],['archive','资产归档'],['repair','维修管理']]],['业务管理',[['people','人员管理'],['labels','二维码打印'],['stocktake','盘点管理'],['inspections','验货记录']]],['系统管理',[['exports','数据导出'],['ops','操作日志'],['permissions','账号权限']]]];
+ const external={archive:'archive',inspections:'inspections'};
+ // Keep existing maintenance nodes in DOM (hidden) for old page initialization.
+ const retained=document.createElement('div');retained.hidden=true;
+ while(more.firstChild)retained.append(more.firstChild);
+ more.append(retained);const center=document.createElement('div');center.innerHTML='<div class="panel"><h2>后台管理</h2><p class="sub">资产维护 · 业务管理 · 系统管理</p></div>';more.append(center);
+ for(const [name,items] of groups){const g=document.createElement('section');g.className='v4-manage-group';g.innerHTML='<h3>'+name+'</h3><div class="v4-manage-grid"></div>';const grid=g.lastElementChild;for(const [key,label] of items){const btn=document.createElement(external[key]?'a':'button');if(external[key])btn.href=link(external[key]);else{btn.type='button';btn.onclick=()=>openManagement(key)}btn.innerHTML=svg(key)+'<span>'+label+'</span>';grid.append(btn)}center.append(g)}
+ function openManagement(key){if(key==='stocktake'){select('stocktake');const el=$('stocktake');if(el&&!$('v4ScanCountLink')){const a=document.createElement('a');a.id='v4ScanCountLink';a.href=link('stocktake');a.className='v4-entry';a.textContent='进入扫码盘点（推荐）';el.querySelector('.v4-subhead')?.after(a)}invokeLegacy(key);return}
+ if(key==='people'||key==='labels'){invokeLegacy(key);return}
+ select(key);if(key==='categories')loadCategoryToggles();if(key==='locations')loadLocations();if(key==='ops'){logPage=1;loadLogs()}if(key==='repair')loadRepairs();
+ }
+ nav.querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>sections.forEach(el=>el.classList.add('hide')),true));
+ const requested=(window.V4_INITIAL_HASH||'').match(/^#manage-([a-z]+)$/);
+ if(requested&&(sections.has(requested[1])||legacy.has(requested[1]))){managementButton.click();openManagement(requested[1])}
+}
+
 function enhance(role){
  style();
  if(role==='staff'){
@@ -83,6 +166,7 @@ function enhance(role){
  function labels(){document.querySelectorAll('#assets button,#maintenance button').forEach(x=>{const t=x.textContent;if(t==='删')x.textContent='归档';else if(t.includes('批量删除')||t.includes('批量选择与删除')||t==='删除选中')x.textContent=t.replaceAll('删除','归档')});document.querySelectorAll('.batch-tools .sub').forEach(x=>{if(x.textContent.includes('删除'))x.textContent='归档保留借还、维修及审核记录；仍在借或待审的器材不可归档。'});if(typeof curAssets!=='undefined'&&Array.isArray(curAssets))document.querySelectorAll('#assetsTbl tr').forEach(r=>{const id=Number(r.querySelector('.chkAsset')?.value),a=curAssets.find(x=>x.id===id);if(!a)return;const cell=r.querySelector('[data-label="状态"]');if(cell&&!cell.querySelector('.v4state')){const t=document.createElement('div');t.className='v4state';t.textContent=stateName(a.availability)+' · '+a.status;cell.append(t)}if(!a.can_borrow)r.querySelectorAll('button[onclick^="checkout("]').forEach(x=>x.hidden=true);const c=r.querySelector('[data-label="借出"]');if(c&&!c.querySelector('.v4reserved')&&a.reserved){const d=document.createElement('div');d.className='v4reserved';d.textContent='预占 '+a.reserved;c.append(d)}})}
  let queued=false;const obs=new MutationObserver(()=>{if(queued)return;queued=true;requestAnimationFrame(()=>{queued=false;labels()})});obs.observe(main,{childList:true,subtree:true});labels();
  window.addEventListener('v4refresh',metrics);window.addEventListener('focus',()=>{if(!home.classList.contains('v4-hidden'))metrics()});if(!window.V4_INITIAL_HASH||window.V4_INITIAL_HASH==='#home'){if(location.pathname.endsWith('/labels'))home.classList.add('v4-hidden');else goHome()}else home.classList.add('v4-hidden');
+ setupManagement(main,nav);
 }
 return {work,enhance};
 })();
