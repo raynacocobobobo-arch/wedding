@@ -130,6 +130,55 @@ dialog::backdrop{background:#18233480}
  #viewMyPasswordBtn{min-height:46px;padding-inline:13px;font-size:14px}
  .actions{gap:7px}
 }
+/* Compact mobile directory: prioritize search results above the fold. */
+.preview-note{font-size:12px;line-height:1.5;color:var(--muted);margin:0 0 12px}
+@media(max-width:760px){
+ .topbar-inner{min-height:60px}
+ main{padding-block:16px 24px}
+ .breadcrumb,.intro .eyebrow,.intro .lead{display:none}
+ .intro{flex-direction:row;align-items:center;gap:10px;margin-bottom:14px}
+ .intro h1{font-size:26px;line-height:1.2;margin:0;white-space:nowrap}
+ .stats{gap:9px;padding:0;align-items:center}
+ .stat{min-width:0;gap:3px;align-items:center}
+ .stat+.stat{padding-left:9px}
+ .stat strong{font-size:19px}
+ .stat span{font-size:10px;white-space:nowrap}
+ .filters{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;padding:10px;margin-bottom:15px;border-radius:12px}
+ .filter-title,.toolbar{display:contents}
+ .filter-title h2,.field label{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+ .reset{grid-column:4;grid-row:1;padding:0;min-height:44px;font-size:12px;white-space:nowrap}
+ .search-field{grid-column:1/4;grid-row:1}
+ .toolbar>.field:nth-child(2){grid-column:1/3;grid-row:2}
+ .toolbar>.field:nth-child(3){grid-column:3/5;grid-row:2}
+ input,select{height:44px;font-size:16px}
+ .search-icon{top:13px;left:11px}
+ input[type=search]{padding-left:34px;padding-right:34px}
+ .clear{width:32px;height:34px}
+ .chevron{top:15px}
+ .section-head{margin-bottom:9px}
+ .section-head h2{font-size:15px}
+ .result-count{font-size:12px}
+ .cards{gap:10px}
+ .person-card{padding:13px 14px;border-radius:12px}
+ .person-head{gap:10px;padding-bottom:10px}
+ .avatar{width:42px;height:42px;font-size:18px;border-radius:9px}
+ .person-name{font-size:17px}
+ .department{font-size:12px;margin-top:3px}
+ .contacts{padding-top:1px}
+ .contact-row{grid-template-columns:20px minmax(0,1fr) auto;gap:8px;padding:8px 0}
+ .contact-info dt{margin-bottom:3px;font-size:11px}
+ .contact-info dd{font-size:14px}
+ .copy{min-height:40px;padding-inline:9px}
+ .empty{min-height:150px;padding:16px}
+ .footer{padding-block:12px 18px;gap:4px}
+}
+@media(max-width:350px){
+ .shell{padding-inline:12px}
+ .intro h1{font-size:23px}
+ .stats{gap:6px}
+ .stat+.stat{padding-left:6px}
+ .brand-sub{display:none}
+}
 </style>
 </head>
 <body>
@@ -137,7 +186,7 @@ dialog::backdrop{background:#18233480}
  <div class="shell topbar-inner">
   <div class="brand"><div class="brand-mark" aria-hidden="true">E</div><div><div class="brand-name">恩万传媒</div><div class="brand-sub">ENWAN MEDIA</div></div></div>
   <div class="actions">
-   <div class="account" aria-label="演示账号"><span class="account-avatar" id="accountAvatar" aria-hidden="true"></span><span class="account-name" id="currentUserName"></span></div>
+   <div class="account" aria-label="演示账号"><span class="account-avatar" id="accountAvatar" aria-hidden="true">张</span><span class="account-name" id="currentUserName">张三</span></div>
    <button class="button primary" id="viewMyPasswordBtn" type="button" aria-haspopup="dialog" aria-controls="passwordDialog"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>我的密码</button>
   </div>
  </div>
@@ -146,7 +195,7 @@ dialog::backdrop{background:#18233480}
  <p class="breadcrumb"><span>内部工作台</span><span aria-hidden="true">/</span><strong>员工档案</strong></p>
  <section class="intro" aria-labelledby="pageTitle">
   <div><p class="eyebrow">EMPLOYEE DIRECTORY</p><h1 id="pageTitle">员工档案</h1><p class="lead">查找同事、所属部门及联系方式。</p></div>
-  <div class="stats"><div class="stat"><strong id="employeeTotal">—</strong><span>员工总数</span></div><div class="stat"><strong id="departmentTotal">—</strong><span>部门数量</span></div></div>
+  <div class="stats"><div class="stat"><strong id="employeeTotal">2</strong><span>员工总数</span></div><div class="stat"><strong id="departmentTotal">2</strong><span>部门数量</span></div></div>
  </section>
  <section class="panel filters" aria-labelledby="filterTitle">
   <div class="filter-title"><h2 id="filterTitle">查找员工</h2><button class="reset" id="resetFilters" type="button">重置筛选</button></div>
@@ -156,12 +205,12 @@ dialog::backdrop{background:#18233480}
     <input id="searchInput" type="search" autocomplete="off" placeholder="姓名、电话、邮箱">
     <button id="clearSearch" class="clear" type="button" aria-label="清空关键词" hidden><svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" stroke-linecap="round"/></svg></button>
    </div></div>
-   <div class="field"><label for="departmentSelect">所属部门</label><div class="control"><select id="departmentSelect"></select><svg class="chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></div></div>
-   <div class="field"><label for="personSelect">人员</label><div class="control"><select id="personSelect"></select><svg class="chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></div></div>
+   <div class="field"><label for="departmentSelect">所属部门</label><div class="control"><select id="departmentSelect"><option value="">全部部门</option></select><svg class="chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></div></div>
+   <div class="field"><label for="personSelect">人员</label><div class="control"><select id="personSelect"><option value="">全部人员</option></select><svg class="chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></div></div>
   </div>
  </section>
- <section aria-labelledby="resultsTitle"><div class="section-head"><h2 id="resultsTitle">员工列表</h2><span class="result-count" id="resultCount" role="status" aria-live="polite"></span></div><div class="cards" id="resultBody"></div></section>
- <noscript><p>此员工档案演示需要启用 JavaScript。</p></noscript>
+ <section aria-labelledby="resultsTitle"><div class="section-head"><h2 id="resultsTitle">员工列表</h2><span class="result-count" id="resultCount" role="status" aria-live="polite">共 2 位员工</span></div><p id="previewNote" class="preview-note">若当前为文件预览，请在浏览器中打开页面以使用搜索和密码功能。</p><div class="cards" id="resultBody"><article class="panel person-card"><div class="person-head"><div class="avatar self" aria-hidden="true">张</div><div class="person-meta"><h3 class="person-name">张三<span class="self-tag">本人</span></h3><p class="department">财务部</p></div></div><dl class="contacts"><div class="contact-row"><span class="contact-icon" aria-hidden="true">☎</span><div class="contact-info"><dt>联系电话</dt><dd><a href="tel:13800138000">138 0013 8000</a></dd></div></div><div class="contact-row"><span class="contact-icon" aria-hidden="true">✉</span><div class="contact-info"><dt>邮箱</dt><dd><a href="mailto:zhangsan@example.com">zhangsan@example.com</a></dd></div></div></dl></article><article class="panel person-card"><div class="person-head"><div class="avatar" aria-hidden="true">李</div><div class="person-meta"><h3 class="person-name">李四</h3><p class="department">摄影部</p></div></div><dl class="contacts"><div class="contact-row"><span class="contact-icon" aria-hidden="true">☎</span><div class="contact-info"><dt>联系电话</dt><dd><a href="tel:13900139000">139 0013 9000</a></dd></div></div><div class="contact-row"><span class="contact-icon" aria-hidden="true">✉</span><div class="contact-info"><dt>邮箱</dt><dd><a href="mailto:lisi@example.com">lisi@example.com</a></dd></div></div></dl></article></div></section>
+ 
 </main>
 <footer class="shell footer"><span>ENWAN MEDIA · 内部工作台</span><span>前端交互演示 · 非真实员工数据</span></footer>
 <dialog id="passwordDialog" aria-labelledby="passwordDialogTitle" aria-describedby="passwordNote">
@@ -324,6 +373,7 @@ function initialize(){
  $("departmentTotal").textContent=String(departments.length);
  ui.department.replaceChildren(new Option("全部部门",""),...departments.map(dep=>new Option(dep,dep)));
  ui.search.addEventListener("input",()=>{ui.person.value="";syncFilters();});
+ ui.search.addEventListener("keydown",event=>{if(event.key==="Enter"&&!event.isComposing){event.preventDefault();ui.search.blur();}});
  ui.department.addEventListener("change",()=>{ui.person.value="";syncFilters();});
  ui.person.addEventListener("change",()=>syncResults());
  ui.reset.addEventListener("click",resetFilters);
@@ -338,6 +388,7 @@ function initialize(){
  ui.dialog.addEventListener("close",()=>{ui.password.textContent="";ui.dialogToast.textContent="";ui.open.focus();});
  ui.copyPassword.addEventListener("click",()=>{if(current?.demoPassword)copy(current.demoPassword,"演示密码");});
  syncFilters();
+ $("previewNote").hidden=true;
 }
 initialize();
 })();
