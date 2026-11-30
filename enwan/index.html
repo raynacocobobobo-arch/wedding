@@ -178,6 +178,23 @@ dialog::backdrop{background:#18233480}
  .empty{min-height:150px;padding:16px}
 }
 @media(max-width:350px){.shell{padding-inline:12px}.brand-sub{display:none}.contact-info{grid-template-columns:1fr;gap:2px}}
+
+/* Personal profile editing */
+.intro{display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:12px}
+.profile-entry{color:var(--accent);border-color:#ccd9ee;background:var(--accent-soft);min-height:40px;font-size:13px;gap:6px}
+.profile-entry:hover{background:#e1ebfc;border-color:#a9bfdf}
+.profile-form{display:grid;gap:16px;margin-top:18px}
+.profile-form .field label{position:static;width:auto;height:auto;margin:0;overflow:visible;clip-path:none;white-space:normal;font-size:13px;color:var(--ink)}
+.profile-form input{padding:0 12px;font-size:16px}
+.profile-form .field{gap:7px}
+.profile-identity{padding:10px 12px;background:var(--page);border-radius:8px;color:var(--muted);font-size:13px}
+.profile-identity strong{color:var(--ink)}
+.profile-form-actions{display:flex;gap:10px}
+.profile-form-actions .primary{flex:1}
+.profile-error{color:#a32828;font-size:13px;line-height:1.5;margin:0}
+.profile-note{font-size:12px;color:var(--muted);line-height:1.6;margin:0}
+@media(max-width:760px){.intro{display:flex;gap:8px}.profile-entry{padding-inline:10px;min-height:40px}.profile-entry svg{width:15px;height:15px}}
+@media(max-width:350px){.intro h1{font-size:22px}.profile-entry{font-size:12px;padding-inline:8px}}
 </style>
 </head>
 <body>
@@ -191,7 +208,7 @@ dialog::backdrop{background:#18233480}
  </div>
 </header>
 <main class="shell">
-  <section class="intro" aria-labelledby="pageTitle"><h1 id="pageTitle">员工通讯录</h1></section>
+  <section class="intro" aria-labelledby="pageTitle"><h1 id="pageTitle">员工通讯录</h1><button id="editProfileBtn" class="button profile-entry" type="button" disabled aria-haspopup="dialog" aria-controls="profileDialog"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L9 17l-4 1 1-4Z"/></svg>编辑我的资料</button></section>
  <section class="panel filters" aria-labelledby="filterTitle">
   <div class="filter-title"><h2 id="filterTitle">查找员工</h2><button class="reset" id="resetFilters" disabled type="button">重置筛选</button></div>
   <div class="toolbar">
@@ -212,6 +229,18 @@ dialog::backdrop{background:#18233480}
  <p class="dialog-note" id="passwordNote">当前账号：<strong id="dialogUser"></strong>。此密码为虚构示例，不用于实际登录或身份认证。</p>
  <div class="password-box"><code id="myPasswordValue"></code><button class="button primary" id="copyMyPasswordBtn" type="button">复制密码</button></div>
  <div id="dialogToast" role="status" aria-live="polite" style="font-size:12px;color:var(--muted);min-height:18px;margin-top:12px"></div>
+</dialog>
+
+<dialog id="profileDialog" aria-labelledby="profileTitle" aria-describedby="profileNote">
+ <div class="dialog-head"><div><p class="eyebrow">MY PROFILE</p><h2 id="profileTitle">编辑我的资料</h2></div><button id="closeProfileDialog" class="button close" type="button" aria-label="关闭" autofocus>×</button></div>
+ <form id="profileForm" class="profile-form">
+  <div class="profile-identity"><strong id="profileName"></strong> · <span id="profileDepartment"></span></div>
+  <div class="field"><label for="profilePhone">联系电话</label><input id="profilePhone" type="tel" inputmode="tel" maxlength="32" autocomplete="tel" placeholder="请输入联系电话" required></div>
+  <div class="field"><label for="profileEmail">邮箱</label><input id="profileEmail" type="email" inputmode="email" maxlength="254" autocomplete="email" placeholder="请输入邮箱" required></div>
+  <p id="profileNote" class="profile-note">演示版本：仅保存到当前浏览器。请勿输入真实个人资料。</p>
+  <p id="profileError" class="profile-error" role="alert" hidden></p>
+  <div class="profile-form-actions"><button id="cancelProfile" class="button" type="button">取消</button><button class="button primary" type="submit">保存修改</button></div>
+ </form>
 </dialog>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script>
@@ -248,9 +277,7 @@ const ui = {
 const current = DEMO_EMPLOYEES.find(person => person.id === DEMO_CURRENT_USER_ID);
 const departments = [...new Set(DEMO_EMPLOYEES.map(person => person.department))];
 const normalize = value => String(value ?? "").normalize("NFKC").toLowerCase().replace(/\s+/g,"");
-const index = DEMO_EMPLOYEES.map(person => ({
- person, search: [person.name,person.department,person.phone,person.email].map(normalize)
-}));
+
 function node(tag, className, text){
  const el=document.createElement(tag);
  if(className) el.className=className;
@@ -270,9 +297,9 @@ function icon(name,size=20){
 }
 function candidates(){
  const term=normalize(ui.search.value);
- return index.filter(({person,search})=>
-  (!ui.department.value||person.department===ui.department.value)&&(!term||search.some(field=>field.includes(term)))
- ).map(item=>item.person);
+ return DEMO_EMPLOYEES.filter(person=>
+  (!ui.department.value||person.department===ui.department.value)&&(!term||[person.name,person.department,person.phone,person.email].some(field=>normalize(field).includes(term)))
+ );
 }
 function contactRow(person,label,key){
  const value=person[key];
@@ -352,7 +379,69 @@ function openPassword(){
  ui.dialogToast.textContent="";
  ui.dialog.showModal();
 }
+
+const profileDialog=$("profileDialog");
+const profileEntry=$("editProfileBtn");
+const profileForm=$("profileForm");
+const profilePhone=$("profilePhone");
+const profileEmail=$("profileEmail");
+const profileError=$("profileError");
+// Demo storage is isolated by the current demo identity. No credentials are stored here.
+const profileKey="enwan.directory.demo.profile.v1."+DEMO_CURRENT_USER_ID;
+function validPhone(value){
+ const digits=value.replace(/\D/g,"");
+ return /^\+?[\d ()-]+$/.test(value)&&digits.length>=7&&digits.length<=15;
+}
+function validEmail(value){return value.length<=254&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);}
+function readProfile(){
+ if(!current)return;
+ try{
+  const saved=JSON.parse(localStorage.getItem(profileKey)||"null");
+  if(saved&&typeof saved.phone==="string"&&typeof saved.email==="string"&&validPhone(saved.phone)&&validEmail(saved.email)){
+   current.phone=saved.phone;current.email=saved.email;
+  }
+ }catch{/* Storage unavailable; original demo values remain. */}
+}
+function openProfile(){
+ if(!current)return;
+ $("profileName").textContent=current.name;
+ $("profileDepartment").textContent=current.department;
+ profilePhone.value=current.phone||"";
+ profileEmail.value=current.email||"";
+ profileError.hidden=true;
+ profilePhone.setCustomValidity("");
+ profileEmail.setCustomValidity("");
+ profileDialog.showModal();
+}
+function saveProfile(event){
+ event.preventDefault();
+ if(!current||current.id!==DEMO_CURRENT_USER_ID)return;
+ const phone=profilePhone.value.normalize("NFKC").trim();
+ const email=profileEmail.value.trim();
+ if(!validPhone(phone)){profilePhone.setCustomValidity("请输入有效的联系电话（7至15位数字）");profilePhone.reportValidity();return;}
+ if(!validEmail(email)){profileEmail.setCustomValidity("请输入有效的邮箱地址");profileEmail.reportValidity();return;}
+ try{localStorage.setItem(profileKey,JSON.stringify({phone,email}));}
+ catch{profileError.textContent="当前浏览器无法保存资料，请在正常浏览器中打开后重试。";profileError.hidden=false;return;}
+ current.phone=phone;current.email=email;
+ profileDialog.close();
+ // Show the updated own record immediately even when another person was filtered.
+ ui.search.value=current.name;ui.department.value="";
+ syncResults();
+ notify("资料已保存到当前浏览器");
+}
+function initializeProfile(){
+ readProfile();
+ profileEntry.disabled=!current;
+ profileEntry.addEventListener("click",openProfile);
+ $("closeProfileDialog").addEventListener("click",()=>profileDialog.close());
+ $("cancelProfile").addEventListener("click",()=>profileDialog.close());
+ profileDialog.addEventListener("close",()=>profileEntry.focus());
+ profileForm.addEventListener("submit",saveProfile);
+ [profilePhone,profileEmail].forEach(input=>input.addEventListener("input",()=>{input.setCustomValidity("");profileError.hidden=true;}));
+}
+
 function initialize(){
+ initializeProfile();
  $("currentUserName").textContent=current?.name||"当前用户";
  $("accountAvatar").textContent=(current?.name||"用").slice(0,1);
  $("dialogUser").textContent=current?.name||"当前用户";
